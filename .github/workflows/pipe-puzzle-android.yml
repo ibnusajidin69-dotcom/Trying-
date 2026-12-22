@@ -33,6 +33,9 @@ jobs:
           echo "HOME=$HOME"
           ls -la "$HOME/.local/share/godot/export_templates" || true
 
+      - name: Verify Godot version
+        run: godot --version
+
       - name: Import project
         working-directory: games/pipe-puzzle-science-challenge
         run: godot --headless --editor --path . --quit
