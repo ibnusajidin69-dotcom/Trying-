@@ -17,24 +17,59 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare Godot user configuration
+      - name: Prepare Android SDK, JDK and Godot export templates
+        shell: bash
         run: |
+          set -euxo pipefail
+          export ANDROID_HOME=/usr/lib/android-sdk
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export PATH="$ANDROID_HOME/cmdline-tools/cmdline-tools/bin:$ANDROID_HOME/platform-tools:$JAVA_HOME/bin:$PATH"
+
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$JAVA_HOME/bin/keytool"
+          java -version
+          godot --version
+
           mkdir -p "$HOME/.local/share/godot/export_templates"
           if [ -d /root/.local/share/godot/export_templates/4.3.stable ]; then
             cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
           fi
-          mkdir -p "$HOME/.config"
-          if [ -d /root/.config/godot ]; then
-            cp -a /root/.config/godot "$HOME/.config/"
-          fi
-          if [ -f "$HOME/.config/godot/editor_settings-4.3.tres" ]; then
-            echo 'export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"' >> "$HOME/.config/godot/editor_settings-4.3.tres"
-          fi
-          echo "HOME=$HOME"
-          ls -la "$HOME/.local/share/godot/export_templates" || true
+          test -d "$HOME/.local/share/godot/export_templates/4.3.stable"
 
-      - name: Verify Godot version
-        run: godot --version
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          SETTINGS="$HOME/.config/godot/editor_settings-4.3.tres"
+          touch "$SETTINGS"
+          if grep -q '^export/android/android_sdk_path' "$SETTINGS"; then
+            sed -i 's|^export/android/android_sdk_path.*|export/android/android_sdk_path = "/usr/lib/android-sdk"|' "$SETTINGS"
+          else
+            echo 'export/android/android_sdk_path = "/usr/lib/android-sdk"' >> "$SETTINGS"
+          fi
+          if grep -q '^export/android/java_sdk_path' "$SETTINGS"; then
+            sed -i 's|^export/android/java_sdk_path.*|export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"|' "$SETTINGS"
+          else
+            echo 'export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"' >> "$SETTINGS"
+          fi
+
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "sdkmanager not found on PATH"
+            exit 1
+          fi
+
+          echo "Android SDK: $ANDROID_HOME"
+          ls -la "$HOME/.local/share/godot/export_templates/4.3.stable"
+          ls -l "$HOME/.android/debug.keystore"
 
       - name: Import project
         working-directory: games/pipe-puzzle-science-challenge
@@ -46,10 +81,17 @@ jobs:
           mkdir -p build
           godot --headless --verbose --path . --export-debug "Android" build/pipe-puzzle-science-challenge-debug.apk
 
-      - name: Verify APK
+      - name: Verify APK and enforce 400 MB limit
         working-directory: games/pipe-puzzle-science-challenge
         run: |
           test -s build/pipe-puzzle-science-challenge-debug.apk
+          APK_SIZE=$(stat -c%s build/pipe-puzzle-science-challenge-debug.apk)
+          MAX_SIZE=$((400 * 1024 * 1024))
+          echo "APK size: $APK_SIZE bytes"
+          if [ "$APK_SIZE" -gt "$MAX_SIZE" ]; then
+            echo "APK exceeds the 400 MB project limit"
+            exit 1
+          fi
           ls -lh build/pipe-puzzle-science-challenge-debug.apk
 
       - name: Upload APK artifact
