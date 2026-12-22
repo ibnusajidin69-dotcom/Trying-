@@ -62,7 +62,10 @@ function normalizePayload(raw = {}) {
       rank3Unlocked: Boolean(entry.rank3Unlocked)
     };
   }
+  const upgrades = {};
+  for (const [key, value] of Object.entries(raw.upgrades || {})) upgrades[key] = Math.max(0, Math.floor(Number(value) || 0));
   return {
+    ...(raw.upgrades ? { upgrades } : {}),
     waveReached: Math.max(1, Math.floor(Number(raw.waveReached) || 1)),
     gold: Math.max(0, Math.floor(Number(raw.gold) || 0)),
     crystal: Math.max(0, Math.floor(Number(raw.crystal) || 0)),
@@ -132,7 +135,11 @@ export async function mergeSkillTreeSave(localEnvelope, cloudEnvelope) {
   if (localP.gold !== cloudP.gold) conflicts.push({ field: "gold", local: localP.gold, cloud: cloudP.gold, resolved: gold, resolution: "max_balance" });
   if (localP.crystal !== cloudP.crystal) conflicts.push({ field: "crystal", local: localP.crystal, cloud: cloudP.crystal, resolved: crystal, resolution: "max_balance" });
 
+  const upgrades = { ...localP.upgrades };
+  for (const [key, value] of Object.entries(cloudP.upgrades || {})) upgrades[key] = Math.max(upgrades[key] || 0, value);
+
   const mergedPayload = {
+    ...(Object.keys(upgrades).length ? { upgrades } : {}),
     waveReached: Math.max(localP.waveReached, cloudP.waveReached),
     gold,
     crystal,

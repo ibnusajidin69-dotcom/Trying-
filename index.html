@@ -2,50 +2,58 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Hell Archer v1.1.0</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Hell Archer</title>
   <style>
-    html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #0b0e14; color: #e6edf7;
-      font-family: system-ui, -apple-system, sans-serif;
-      touch-action: manipulation;
-      user-select: none;
-    }
-    .game-shell {
-      display: flex; flex-direction: column; width: 100%; height: 100%;
-      align-items: center; justify-content: center; gap: 8px;
-      padding: 8px; box-sizing: border-box;
-    }
-    canvas {
-      width: 100%; max-width: 960px; max-height: 76vh; aspect-ratio: 16 / 9; object-fit: contain;
-      background: #141a24; border: 1px solid #2b384d; border-radius: 10px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-    }
-    .hud-bar {
-      display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
-      width: 100%; max-width: 960px;
-    }
-    button {
-      background: #1d2636; color: #e6edf7; border: 1px solid #3c4f6b;
-      border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700;
-      cursor: pointer;
-    }
-    button.accent { border-color: #5ce1e6; color: #5ce1e6; }
-    button:active { transform: scale(0.97); }
+    html, body { margin:0; height:100%; overflow:hidden; background:#0d0716; color:#f6e7d0; font-family:system-ui,sans-serif; user-select:none; touch-action:none; }
+    canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+    button { font:inherit; color:inherit; background:rgba(40,18,30,.9); border:1.5px solid #8a4a2f; border-radius:10px; padding:8px 14px; font-weight:700; }
+    button:disabled { opacity:.45; }
+    button.armed { border-color:#ffd166; box-shadow:0 0 14px #ffd166; }
+    [hidden] { display:none !important; }
+    #top { position:fixed; top:8px; left:12px; right:12px; display:flex; gap:12px; align-items:center; font-weight:800; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
+    #top button { pointer-events:auto; padding:5px 12px; }
+    .bar { position:relative; width:22%; max-width:220px; height:18px; background:#1b0d12; border:1px solid #6b3a2a; border-radius:9px; overflow:hidden; }
+    .bar i { position:absolute; inset:0 auto 0 0; }
+    .bar b { position:relative; display:block; text-align:center; font-size:11px; line-height:18px; }
+    #spells { position:fixed; right:12px; bottom:10px; display:flex; gap:8px; }
+    #spells button { min-width:76px; }
+    #spells span { display:block; font-size:10px; font-weight:400; }
+    #shop { position:fixed; inset:0; background:rgba(10,4,10,.82); display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 16px; box-sizing:border-box; overflow-y:auto; touch-action:pan-y; }
+    #shop h1 { margin:0; font-size:22px; letter-spacing:4px; color:#ff9a3c; }
+    #result { min-height:16px; color:#ffe08a; font-size:13px; }
+    #shopInfo { font-size:13px; font-weight:700; }
+    #grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; width:100%; max-width:860px; }
+    .card { display:flex; flex-direction:column; gap:1px; padding:6px; font-size:12px; touch-action:pan-y; }
+    .card small { font-weight:400; font-size:10px; opacity:.8; }
+    .card span { color:#ffd166; }
+    #start { background:linear-gradient(#e2521a,#9b1c2c); font-size:17px; padding:10px 44px; flex:none; }
+    .portrait #grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   </style>
 </head>
 <body>
-  <div class="game-shell">
-    <canvas id="gameCanvas" width="960" height="540"></canvas>
-    <div class="hud-bar">
-      <button id="btnStart" class="accent">Mulai Wave</button>
-      <button id="btnUpSpear">Upgrade Spearman</button>
-      <button id="btnUpShield">Upgrade Shieldbearer</button>
-      <button id="btnUpSword">Upgrade Swordsman</button>
-      <button id="btnUpArcher">Upgrade Archer</button>
-      <button id="btnSave">Simpan (SHA-256)</button>
+  <canvas id="game"></canvas>
+  <div id="hud" hidden>
+    <div id="top">
+      <span id="wave"></span>
+      <div class="bar"><i id="hpBar" style="background:#b91c1c"></i><b id="hpText"></b></div>
+      <div class="bar"><i id="manaBar" style="background:#2563eb"></i><b id="manaText"></b></div>
+      <span id="gold"></span><span id="left" style="flex:1"></span>
+      <button id="auto" type="button">AUTO</button>
+      <button id="pause" type="button">⏸</button>
     </div>
+    <div id="spells">
+      <button id="spell-fire" type="button">🔥 Api<span></span></button>
+      <button id="spell-ice" type="button">❄️ Es<span></span></button>
+      <button id="spell-bolt" type="button">⚡ Petir<span></span></button>
+    </div>
+  </div>
+  <div id="shop" hidden>
+    <h1><img src="./logo.svg" alt="" width="34" height="34" style="vertical-align:middle;margin-right:8px" />HELL ARCHER</h1>
+    <div id="result"></div>
+    <div id="shopInfo"></div>
+    <div id="grid"></div>
+    <button id="start" type="button">MULAI WAVE</button>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

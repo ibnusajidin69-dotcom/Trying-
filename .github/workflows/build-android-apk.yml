@@ -51,6 +51,8 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          cp -r assets/android/. android/app/src/main/res/
+          sed -i 's|<activity|<activity android:screenOrientation="sensorLandscape"|' android/app/src/main/AndroidManifest.xml
 
       - name: Build APK (Debug or Signed Release)
         working-directory: android

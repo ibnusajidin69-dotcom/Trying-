@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+ <radialGradient id="aura"><stop offset="0" stop-color="#b6ff6a"/><stop offset=".45" stop-color="#22c55e" stop-opacity=".85"/><stop offset="1" stop-color="#16a34a" stop-opacity="0"/></radialGradient>
+ <linearGradient id="bone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f2df"/><stop offset="1" stop-color="#a9a084"/></linearGradient>
+</defs>
+<circle cx="256" cy="262" r="236" fill="url(#aura)"/>
+<path fill="#4ade80" opacity=".75" d="M106 330C60 250 98 190 88 122c40 32 42 66 62 76-6-60 22-98 52-128-4 48 18 62 36 76 4-52 30-84 62-112-8 56 30 80 40 122 22-18 24-46 22-70 38 40 56 82 46 122 20-10 34-32 36-58 30 62 26 124-20 186z"/>
+<path fill="url(#bone)" stroke="#2b2a20" stroke-width="8" stroke-linejoin="round" d="M256 118c-86 0-142 58-142 136 0 46 18 76 46 94l6 46c2 14 12 22 26 22h12v-30h14v36h24v-32h28v32h24v-36h14v30h12c14 0 24-8 26-22l6-46c28-18 46-48 46-94 0-78-56-136-142-136z"/>
+<path fill="#0c1208" d="M150 246l88 28c2 34-14 56-42 56s-50-28-46-84zM362 246l-88 28c-2 34 14 56 42 56s50-28 46-84zM256 312l-22 42 22-8 22 8z"/>
+<circle cx="198" cy="292" r="15" fill="#a3ff3c"/><circle cx="314" cy="292" r="15" fill="#a3ff3c"/>
+<path fill="none" stroke="#2b2a20" stroke-width="5" d="M256 206l-18-26-24-6M256 206l26-18 6-28M256 206l-6 34 10 18"/>
+<ellipse cx="258" cy="208" rx="18" ry="13" fill="#140c06"/>
+<path stroke="#2b1a0c" stroke-width="24" stroke-linecap="round" d="M258 208L424 62"/>
+<path stroke="#b9813f" stroke-width="13" stroke-linecap="round" d="M258 208L424 62"/>
+<path fill="#dc2626" stroke="#2b1a0c" stroke-width="5" stroke-linejoin="round" d="M388 94l4-58 34-28-2 52 50-6-32 34-54 6z"/>
+</svg>

@@ -1,236 +1,166 @@
 import { loadSaveEnvelope, saveSaveEnvelope } from "./save/platformSaveStorage.js";
-import { TROOP_MAX_LEVELS } from "./save/skillTreeSaveSync.js";
-import { TROOPS, stepTroops } from "./combat/troops.js";
+import { createSaveEnvelope } from "./save/skillTreeSaveSync.js";
+import { BOW, SPELLS, UPGRADES, createBattle, stepBattle, castSpell, buyUpgrade, getLevel, upgradeCost, maxWallHp } from "./game/battle.js";
+import { makeBackground, drawCastle, drawArcher, drawArrow, drawTroops, drawEnemy, createEffects } from "./game/render.js";
 
-const canvas = document.getElementById("gameCanvas");
+const $ = (id) => document.getElementById(id);
+const canvas = $("game");
 const ctx = canvas.getContext("2d");
+const fx = createEffects();
 
-let state = {
-  waveReached: 1,
-  gold: 600,
-  crystal: 5,
-  pityStreak: 0,
-  updatedAt: new Date().toISOString(),
-  troopProgress: {
-    spearman: { levels: { damage: 1, piercing_damage: 1, piercing_chance: 1 }, rank3Unlocked: false },
-    shieldbearer: { levels: { magic_defense: 1, physical_defense: 1, knockback_chance: 1 }, rank3Unlocked: false },
-    swordsman: { levels: { damage: 1, defense: 1, critical_chance: 1 }, rank3Unlocked: false },
-    archer: { levels: { damage: 1, attack_speed: 1, attack_range: 1 }, rank3Unlocked: false }
-  }
+let save;
+let battle = null;
+let view = { scale: 1, width: 960, offsetY: 0 };
+let background;
+let aim = null;
+let lastAngle = 0;
+let pendingSpell = null;
+let auto = false;
+let paused = false;
+
+function resize() {
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const w = window.innerWidth, h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const scale = Math.min(h / 540, w / 960);
+  view = { scale: scale * dpr, width: w / scale, offsetY: (h / scale - 540) * dpr * scale };
+  background = makeBackground(view.width, view.scale);
+  if (battle) battle.width = view.width;
+  document.body.classList.toggle("portrait", h > w);
+}
+
+function toWorld(ev) {
+  const r = canvas.getBoundingClientRect();
+  const k = canvas.width / r.width;
+  return { x: ((ev.clientX - r.left) * k) / view.scale, y: ((ev.clientY - r.top) * k - view.offsetY) / view.scale };
+}
+
+const persist = () => {
+  save.updatedAt = new Date().toISOString();
+  return saveSaveEnvelope(save, "local").catch((err) => console.error("Gagal menyimpan", err));
 };
 
-let waveActive = false;
-let castleHp = 100;
-let enemies = [];
-let arrows = [];
-let shootCooldown = 0;
-let troopCooldowns = {};
+function renderShop() {
+  $("shopInfo").textContent = `Wave ${save.waveReached}  •  🪙 ${save.gold}  •  💎 ${save.crystal}  •  Tembok ${maxWallHp(save)} HP`;
+  $("grid").replaceChildren(...Object.entries(UPGRADES).map(([id, u]) => {
+    const level = getLevel(save, id);
+    const full = level >= u.max;
+    const cost = upgradeCost(save, id);
+    const b = document.createElement("button");
+    b.className = "card";
+    b.dataset.id = id;
+    b.disabled = full || save.gold < cost;
+    b.innerHTML = `<strong>${u.name}</strong><small>${u.desc}</small><span>Lv.${level} · ${full ? "MAKS" : "🪙 " + cost}</span>`;
+    b.addEventListener("click", () => { if (buyUpgrade(save, id)) { persist(); renderShop(); } });
+    return b;
+  }));
+}
 
-function spawnWave() {
-  waveActive = true;
-  enemies = [];
-  arrows = [];
-  troopCooldowns = {};
-  const count = 4 + state.waveReached * 2;
-  for (let i = 0; i < count; i++) {
-    enemies.push({
-      x: 920 + i * 70,
-      y: 350 + (i % 3) * 32,
-      hp: 40 + state.waveReached * 18,
-      maxHp: 40 + state.waveReached * 18,
-      speed: 42 + state.waveReached * 4
-    });
+function showShop(message = "") {
+  $("result").textContent = message;
+  $("shop").hidden = false;
+  $("hud").hidden = true;
+  renderShop();
+}
+
+function startWave() {
+  battle = createBattle(save, view.width);
+  fx.reset();
+  aim = null;
+  pendingSpell = null;
+  paused = false;
+  $("shop").hidden = true;
+  $("hud").hidden = false;
+  $("pause").textContent = "⏸";
+}
+
+function updateHud() {
+  $("wave").textContent = `Wave ${battle.wave}`;
+  $("gold").textContent = `🪙 ${save.gold}`;
+  $("hpBar").style.width = `${(battle.wallHp / battle.wallMax) * 100}%`;
+  $("hpText").textContent = `Tembok ${Math.ceil(battle.wallHp)}`;
+  $("manaBar").style.width = `${battle.mana}%`;
+  $("manaText").textContent = `Mana ${Math.floor(battle.mana)}`;
+  $("left").textContent = `Musuh ${battle.queue.length + battle.enemies.length}`;
+  for (const [id, s] of Object.entries(SPELLS)) {
+    const b = $("spell-" + id);
+    const cd = battle.spellCd[id];
+    b.disabled = cd > 0 || battle.mana < s.cost;
+    b.classList.toggle("armed", pendingSpell === id);
+    b.querySelector("span").textContent = cd > 0 ? `${Math.ceil(cd)} dtk` : `${s.cost} mana`;
   }
 }
 
-function getArcherStats() {
-  const lv = state.troopProgress.archer.levels.damage || 1;
-  const spd = state.troopProgress.archer.levels.attack_speed || 1;
-  return {
-    damage: 18 + lv * 4,
-    interval: Math.max(0.18, 0.55 - spd * 0.01)
-  };
-}
-
-function upgradeTroop(troopId, primaryBranch) {
-  const entry = state.troopProgress[troopId];
-  const maxLv = TROOP_MAX_LEVELS[troopId];
-  const cost = 80 + (entry.levels[primaryBranch] || 1) * 15;
-  if (state.gold < cost) return;
-  if ((entry.levels[primaryBranch] || 1) >= maxLv) return;
-  state.gold -= cost;
-  entry.levels[primaryBranch] = (entry.levels[primaryBranch] || 1) + 1;
-  if (entry.levels[primaryBranch] >= Math.floor(maxLv * 0.6)) {
-    entry.rank3Unlocked = true;
-  }
-  state.updatedAt = new Date().toISOString();
-  saveSaveEnvelope(state, "local");
-}
-
-function update(dt) {
-  if (!waveActive) return;
-
-  shootCooldown -= dt;
-  const archer = getArcherStats();
-  if (shootCooldown <= 0 && enemies.length > 0) {
-    const target = enemies.reduce((near, e) => (e.x < near.x ? e : near));
-    const dx = target.x - 140;
-    const dy = target.y - 9 - 270;
-    const dist = Math.hypot(dx, dy) || 1;
-    arrows.push({ x: 140, y: 270, vx: (dx / dist) * 600, vy: (dy / dist) * 600, dmg: archer.damage });
-    shootCooldown = archer.interval;
-  }
-
-  for (let i = arrows.length - 1; i >= 0; i--) {
-    const a = arrows[i];
-    a.x += a.vx * dt;
-    a.y += a.vy * dt;
-    if (a.x > 980) {
-      arrows.splice(i, 1);
-      continue;
-    }
-    for (let j = enemies.length - 1; j >= 0; j--) {
-      const e = enemies[j];
-      if (Math.hypot(a.x - e.x, a.y - e.y) < 28) {
-        e.hp -= a.dmg;
-        arrows.splice(i, 1);
-        break;
-      }
-    }
-  }
-
-  stepTroops(enemies, state.troopProgress, troopCooldowns, dt);
-
-  for (let i = enemies.length - 1; i >= 0; i--) {
-    const e = enemies[i];
-    if (e.hp <= 0) {
-      enemies.splice(i, 1);
-      state.gold += 35 + state.waveReached * 5;
-      continue;
-    }
-    e.x -= e.speed * dt;
-    if (e.x <= 150) {
-      castleHp = Math.max(0, castleHp - 8);
-      enemies.splice(i, 1);
-    }
-  }
-
-  if (castleHp <= 0) {
-    // Kastil hancur: wave gagal, nomor wave tidak naik.
-    waveActive = false;
-    enemies = [];
-    arrows = [];
-    saveSaveEnvelope(state, "local");
-    return;
-  }
-
-  if (enemies.length === 0) {
-    waveActive = false;
-    state.waveReached += 1;
-    state.crystal += 1;
-    state.updatedAt = new Date().toISOString();
-    saveSaveEnvelope(state, "local");
-  }
-}
-
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Sky / Nordic dark backdrop
-  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0, "#0b111d");
-  grad.addColorStop(1, "#1e293b");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Ground
-  ctx.fillStyle = "#161b24";
-  ctx.fillRect(0, 400, canvas.width, 140);
-
-  // Castle Wall
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(40, 210, 110, 195);
-  ctx.fillStyle = "#475569";
-  ctx.fillRect(55, 190, 80, 30);
-
-  // Archer on wall
-  ctx.fillStyle = "#5ce1e6";
-  ctx.fillRect(108, 250, 18, 36);
-
-  // Pasukan garis depan (mengayun saat baru menyerang)
-  for (const [troopId, troop] of Object.entries(TROOPS)) {
-    const attacking = waveActive && (troopCooldowns[troopId] || 0) > troop.interval - 0.15;
-    const x = troop.x + (attacking ? 8 : 0);
-    ctx.fillStyle = troop.color;
-    ctx.fillRect(x - 10, 370, 20, 32);
-    ctx.fillRect(x - 7, 358, 14, 11);
-    if (troopId === "spearman") ctx.fillRect(x, 380, attacking ? 70 : 30, 3);
-    if (troopId === "swordsman") ctx.fillRect(x + 8, attacking ? 378 : 360, attacking ? 24 : 4, attacking ? 4 : 24);
-    if (troopId === "shieldbearer") ctx.fillRect(x + 12, 364, 8, 38);
-  }
-
-  // Enemies
-  for (const e of enemies) {
-    ctx.fillStyle = "#ef4444";
-    ctx.fillRect(e.x - 14, e.y - 26, 28, 34);
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(e.x - 16, e.y - 34, 32, 5);
-    ctx.fillStyle = "#22c55e";
-    ctx.fillRect(e.x - 16, e.y - 34, 32 * Math.max(0, e.hp / e.maxHp), 5);
-  }
-
-  // Arrows
-  ctx.fillStyle = "#facc15";
-  for (const a of arrows) {
-    ctx.fillRect(a.x, a.y, 16, 3);
-  }
-
-  // HUD text
-  ctx.fillStyle = "#5ce1e6";
-  ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillText(`HELL ARCHER v1.1.0  |  Wave ${state.waveReached}  |  HP Kastil: ${castleHp}%`, 24, 38);
-
-  ctx.fillStyle = "#e6edf7";
-  ctx.font = "14px system-ui, sans-serif";
-  ctx.fillText(`Gold: ${state.gold}  |  Crystal: ${state.crystal}`, 24, 64);
-
-  const tp = state.troopProgress;
-  ctx.fillText(
-    `Spearman Lv.${tp.spearman.levels.damage} (${tp.spearman.rank3Unlocked ? "R3" : "R1-2"}) | ` +
-    `Shieldbearer Lv.${tp.shieldbearer.levels.physical_defense} | ` +
-    `Swordsman Lv.${tp.swordsman.levels.damage} | ` +
-    `Archer Lv.${tp.archer.levels.damage}`,
-    24,
-    88
-  );
+function autoTarget() {
+  if (!battle.enemies.length) return null;
+  const e = battle.enemies.reduce((a, b) => (b.x < a.x ? b : a));
+  return e.x < view.width ? { x: e.x, y: e.y } : null;
 }
 
 let lastTime = performance.now();
 function loop(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const dt = Math.max(0, Math.min(0.033, (now - lastTime) / 1000));
   lastTime = now;
-  update(dt);
-  draw();
+  const playing = battle && battle.status === "playing" && !paused;
+  const target = aim || (auto && playing ? autoTarget() : null);
+  if (playing) {
+    stepBattle(battle, save, dt, { aim: target });
+    fx.consume(battle.events);
+    updateHud();
+    if (battle.status !== "playing") {
+      const won = battle.status === "won";
+      const msg = won ? `Wave ${battle.wave} selesai! +${battle.earned} emas` : `Tembok hancur! Emas tetap didapat: +${battle.earned}`;
+      persist();
+      setTimeout(() => showShop(msg), 900);
+    }
+  }
+  if (target) lastAngle = Math.atan2(target.y - BOW.y, Math.max(20, target.x - BOW.x));
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#0d0716";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(background, fx.shakeOffset(), view.offsetY);
+  ctx.setTransform(view.scale, 0, 0, view.scale, fx.shakeOffset(), view.offsetY);
+  drawCastle(ctx, now / 1000, getLevel(save, "tower"), getLevel(save, "moat"));
+  drawArcher(ctx, lastAngle, Boolean(target));
+  const enemies = battle ? [...battle.enemies].sort((a, b) => a.y - b.y) : [];
+  for (const e of enemies) drawEnemy(ctx, e, battle.freeze > 0 && e.type !== "boss");
+  drawTroops(ctx, battle);
+  if (battle) for (const a of battle.arrows) drawArrow(ctx, a);
+  fx.draw(ctx, paused ? 0 : dt, view.width);
   requestAnimationFrame(loop);
 }
 
-document.getElementById("btnStart").addEventListener("click", () => {
-  if (!waveActive) {
-    if (castleHp <= 0) castleHp = 100;
-    spawnWave();
+canvas.addEventListener("pointerdown", (ev) => {
+  if (!battle || paused) return;
+  const p = toWorld(ev);
+  if (pendingSpell) {
+    castSpell(battle, pendingSpell, p.x, p.y);
+    pendingSpell = null;
+    return;
   }
+  canvas.setPointerCapture(ev.pointerId);
+  aim = p;
 });
-document.getElementById("btnUpSpear").addEventListener("click", () => upgradeTroop("spearman", "damage"));
-document.getElementById("btnUpShield").addEventListener("click", () => upgradeTroop("shieldbearer", "physical_defense"));
-document.getElementById("btnUpSword").addEventListener("click", () => upgradeTroop("swordsman", "damage"));
-document.getElementById("btnUpArcher").addEventListener("click", () => upgradeTroop("archer", "damage"));
+canvas.addEventListener("pointermove", (ev) => { if (aim) aim = toWorld(ev); });
+for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, () => { aim = null; });
 
-document.getElementById("btnSave").addEventListener("click", async () => {
-  state.updatedAt = new Date().toISOString();
-  await saveSaveEnvelope(state, "local");
-});
+for (const [id, s] of Object.entries(SPELLS)) {
+  $("spell-" + id).addEventListener("click", () => {
+    if (s.targeted) pendingSpell = pendingSpell === id ? null : id;
+    else castSpell(battle, id);
+  });
+}
+$("auto").addEventListener("click", () => { auto = !auto; $("auto").classList.toggle("armed", auto); });
+$("pause").addEventListener("click", () => { paused = !paused; $("pause").textContent = paused ? "▶" : "⏸"; });
+$("start").addEventListener("click", startWave);
+window.addEventListener("resize", resize);
+document.addEventListener("visibilitychange", () => { if (document.hidden) { aim = null; if (save) persist(); } });
 
-loadSaveEnvelope().then((res) => {
-  if (res.envelope) state = res.envelope.payload;
+loadSaveEnvelope().catch(() => ({ envelope: null })).then(async (res) => {
+  save = res.envelope?.payload || (await createSaveEnvelope({ gold: 300 })).payload;
+  resize();
+  showShop();
   requestAnimationFrame(loop);
 });

@@ -1,0 +1,235 @@
+// Logika pertarungan murni (tanpa DOM). Tinggi dunia 540, lebar mengikuti layar (min 960).
+import { stepTroops } from "../combat/troops.js";
+
+export const BOW = { x: 118, y: 236 };
+export const WALL_X = 152;
+
+export const ENEMY_TYPES = {
+  skeleton: { hp: 1, speed: 1, r: 22, damage: 5, gold: 1 },
+  imp: { hp: 0.6, speed: 1.7, r: 18, damage: 3, gold: 1 },
+  brute: { hp: 2.8, speed: 0.65, r: 32, damage: 12, gold: 3 },
+  wraith: { hp: 1.2, speed: 1.2, r: 24, damage: 6, gold: 2, flying: true },
+  boss: { hp: 16, speed: 0.4, r: 60, damage: 25, gold: 20 }
+};
+
+export const SPELLS = {
+  fire: { name: "Api", cost: 30, cooldown: 6, radius: 130, targeted: true },
+  ice: { name: "Es", cost: 25, cooldown: 12 },
+  bolt: { name: "Petir", cost: 35, cooldown: 9 }
+};
+
+export const UPGRADES = {
+  strength: { name: "Kekuatan Busur", desc: "Damage panah naik", max: 45, base: 90, step: 28, troop: "archer", branch: "damage" },
+  agility: { name: "Kelincahan", desc: "Menembak lebih cepat", max: 30, base: 110, step: 40, troop: "archer", branch: "attack_speed" },
+  multishot: { name: "Multi Panah", desc: "+1 panah per tembakan", max: 4, base: 600, step: 900 },
+  critical: { name: "Critical", desc: "+4% peluang damage 2x", max: 12, base: 150, step: 100 },
+  fatal: { name: "Fatal Blow", desc: "+1% bunuh seketika (bukan bos)", max: 10, base: 300, step: 200 },
+  wall: { name: "Tembok", desc: "+25 HP tembok", max: 30, base: 120, step: 60 },
+  mana: { name: "Kristal Mana", desc: "Mana pulih lebih cepat", max: 15, base: 150, step: 90 },
+  moat: { name: "Parit Lava", desc: "Membakar musuh dekat tembok", max: 10, base: 400, step: 250 },
+  tower: { name: "Menara Sihir", desc: "Menembak otomatis", max: 10, base: 500, step: 300 },
+  spearman: { name: "Spearman", desc: "Menusuk beberapa musuh", max: 55, base: 80, step: 25, troop: "spearman", branch: "damage" },
+  shieldbearer: { name: "Shieldbearer", desc: "Mendorong musuh mundur", max: 60, base: 80, step: 25, troop: "shieldbearer", branch: "physical_defense" },
+  swordsman: { name: "Swordsman", desc: "Tebasan dengan critical", max: 50, base: 80, step: 25, troop: "swordsman", branch: "damage" }
+};
+
+export function getLevel(save, id) {
+  const u = UPGRADES[id];
+  if (u.troop) return save.troopProgress[u.troop].levels[u.branch] || 1;
+  return save.upgrades?.[id] || 0;
+}
+
+export function upgradeCost(save, id) {
+  const u = UPGRADES[id];
+  return u.base + (getLevel(save, id) - (u.troop ? 1 : 0)) * u.step;
+}
+
+export function buyUpgrade(save, id) {
+  const u = UPGRADES[id];
+  const level = getLevel(save, id);
+  const cost = upgradeCost(save, id);
+  if (level >= u.max || save.gold < cost) return false;
+  save.gold -= cost;
+  if (u.troop) {
+    const entry = save.troopProgress[u.troop];
+    entry.levels[u.branch] = level + 1;
+    if (level + 1 >= Math.floor(u.max * 0.6)) entry.rank3Unlocked = true;
+  } else {
+    save.upgrades = { ...save.upgrades, [id]: level + 1 };
+  }
+  return true;
+}
+
+export const maxWallHp = (save) => 100 + getLevel(save, "wall") * 25;
+
+export function buildWave(wave) {
+  const list = [];
+  const count = 7 + wave * 2;
+  for (let i = 0; i < count; i++) {
+    let type = "skeleton";
+    if (wave >= 2 && i % 4 === 2) type = "imp";
+    if (wave >= 3 && i % 6 === 4) type = "brute";
+    if (wave >= 4 && i % 5 === 3) type = "wraith";
+    list.push(type);
+  }
+  if (wave % 5 === 0) list.splice(Math.floor(count / 2), 0, "boss");
+  return list;
+}
+
+export function createBattle(save, width = 960) {
+  const wave = save.waveReached;
+  return {
+    wave, width, time: 0, status: "playing",
+    queue: buildWave(wave), spawnTimer: 0.5,
+    enemies: [], arrows: [], events: [],
+    wallHp: maxWallHp(save), wallMax: maxWallHp(save),
+    mana: 60, spellCd: { fire: 0, ice: 0, bolt: 0 },
+    shootCd: 0, towerCd: 1, freeze: 0, troopCooldowns: {},
+    earned: 0, spawned: 0
+  };
+}
+
+function spawn(battle, type, random) {
+  const t = ENEMY_TYPES[type];
+  const w = battle.wave;
+  const hp = Math.round((34 + w * 14 + w * w * 2.2) * t.hp);
+  battle.enemies.push({
+    type, hp, maxHp: hp, r: t.r,
+    x: battle.width + t.r + 10,
+    y: t.flying ? 250 + random() * 80 : type === "boss" ? 390 : 372 + random() * 90,
+    speed: (30 + Math.min(40, w * 1.6)) * t.speed,
+    attackCd: 0.6, phase: random() * 6, flash: 0
+  });
+}
+
+function hit(battle, enemy, damage, kind) {
+  enemy.hp -= damage;
+  enemy.flash = 0.1;
+  battle.events.push({ kind, x: enemy.x, y: enemy.y - enemy.r, damage: Math.round(damage) });
+}
+
+export function castSpell(battle, id, x, y) {
+  const spell = SPELLS[id];
+  if (battle.status !== "playing" || battle.spellCd[id] > 0 || battle.mana < spell.cost) return false;
+  battle.mana -= spell.cost;
+  battle.spellCd[id] = spell.cooldown;
+  const power = 70 + battle.wave * 22;
+  if (id === "fire") {
+    for (const e of battle.enemies) if (Math.hypot(e.x - x, e.y - y) <= spell.radius + e.r) hit(battle, e, power * 1.6, "burn");
+    battle.events.push({ kind: "fire", x, y });
+  } else if (id === "ice") {
+    battle.freeze = 4;
+    for (const e of battle.enemies) hit(battle, e, power * 0.35, "frost");
+    battle.events.push({ kind: "ice" });
+  } else {
+    const targets = [...battle.enemies].sort((a, b) => b.hp - a.hp).slice(0, 5);
+    for (const e of targets) {
+      hit(battle, e, power * 1.4, "spark");
+      battle.events.push({ kind: "bolt", x: e.x, y: e.y });
+    }
+  }
+  return true;
+}
+
+function segmentDistance(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+
+// input.aim = {x, y} selama layar disentuh, atau null.
+export function stepBattle(battle, save, dt, input = {}, random = Math.random) {
+  if (battle.status !== "playing") return;
+  battle.time += dt;
+  battle.freeze = Math.max(0, battle.freeze - dt);
+  battle.mana = Math.min(100, battle.mana + (2.5 + getLevel(save, "mana") * 0.5) * dt);
+  for (const k of Object.keys(battle.spellCd)) battle.spellCd[k] = Math.max(0, battle.spellCd[k] - dt);
+
+  battle.spawnTimer -= dt;
+  if (battle.queue.length && battle.spawnTimer <= 0) {
+    spawn(battle, battle.queue.shift(), random);
+    battle.spawned++;
+    battle.spawnTimer = Math.max(0.4, 1.5 - battle.wave * 0.05);
+  }
+
+  const damage = 18 + getLevel(save, "strength") * 5;
+  battle.shootCd -= dt;
+  if (input.aim && battle.shootCd <= 0) {
+    const base = Math.atan2(input.aim.y - BOW.y, Math.max(20, input.aim.x - BOW.x));
+    const n = 1 + getLevel(save, "multishot");
+    for (let i = 0; i < n; i++) {
+      const a = base + (i - (n - 1) / 2) * 0.055;
+      battle.arrows.push({ x: BOW.x, y: BOW.y, vx: Math.cos(a) * 900, vy: Math.sin(a) * 900, damage });
+    }
+    battle.shootCd = Math.max(0.14, 0.5 - getLevel(save, "agility") * 0.012);
+    battle.events.push({ kind: "shoot" });
+  }
+
+  const tower = getLevel(save, "tower");
+  battle.towerCd -= dt;
+  if (tower && battle.towerCd <= 0 && battle.enemies.length) {
+    const target = battle.enemies.reduce((a, e) => (e.x < a.x ? e : a));
+    if (target.x < battle.width) {
+      hit(battle, target, 12 + tower * 9, "spark");
+      battle.events.push({ kind: "towerShot", x: target.x, y: target.y });
+      battle.towerCd = 1.6 - tower * 0.08;
+    }
+  }
+
+  for (let i = battle.arrows.length - 1; i >= 0; i--) {
+    const a = battle.arrows[i];
+    const px = a.x, py = a.y;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    let target = null;
+    for (const e of battle.enemies) {
+      if (e.hp > 0 && segmentDistance(e.x, e.y, px, py, a.x, a.y) <= e.r && (!target || e.x < target.x)) target = e;
+    }
+    if (target) {
+      const crit = random() < getLevel(save, "critical") * 0.04;
+      if (target.type !== "boss" && random() < getLevel(save, "fatal") * 0.01) hit(battle, target, target.hp, "fatal");
+      else hit(battle, target, crit ? a.damage * 2 : a.damage, crit ? "crit" : "blood");
+      battle.arrows.splice(i, 1);
+    } else if (a.x > battle.width + 30 || a.y > 500 || a.y < -30) {
+      battle.arrows.splice(i, 1);
+    }
+  }
+
+  stepTroops(battle.enemies, save.troopProgress, battle.troopCooldowns, dt, random);
+
+  const moat = getLevel(save, "moat");
+  for (const e of battle.enemies) {
+    e.flash = Math.max(0, e.flash - dt);
+    const flying = ENEMY_TYPES[e.type].flying;
+    if (moat && !flying && e.x < 300) e.hp -= moat * 6 * dt;
+    if (battle.freeze > 0 && e.type !== "boss") continue;
+    e.phase += dt * 7;
+    const stop = WALL_X + e.r;
+    if (e.x > stop) e.x = Math.max(stop, e.x - e.speed * (battle.freeze > 0 ? 0.4 : 1) * dt);
+    else {
+      e.attackCd -= dt;
+      if (e.attackCd <= 0) {
+        battle.wallHp = Math.max(0, battle.wallHp - ENEMY_TYPES[e.type].damage);
+        e.attackCd = 1.2;
+        battle.events.push({ kind: "wall", x: WALL_X, y: e.y });
+      }
+    }
+  }
+
+  for (let i = battle.enemies.length - 1; i >= 0; i--) {
+    const e = battle.enemies[i];
+    if (e.hp > 0) continue;
+    const gold = ENEMY_TYPES[e.type].gold * (12 + battle.wave * 2);
+    save.gold += gold;
+    battle.earned += gold;
+    battle.events.push({ kind: "death", x: e.x, y: e.y, type: e.type, gold });
+    battle.enemies.splice(i, 1);
+  }
+
+  if (battle.wallHp <= 0) battle.status = "lost";
+  else if (!battle.queue.length && !battle.enemies.length) {
+    battle.status = "won";
+    save.waveReached += 1;
+    save.crystal += battle.wave % 5 === 0 ? 3 : 1;
+  }
+}
