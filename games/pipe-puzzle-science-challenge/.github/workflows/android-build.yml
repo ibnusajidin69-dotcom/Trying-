@@ -1,0 +1,57 @@
+name: Build Pipe Puzzle Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "games/pipe-puzzle-science-challenge/**"
+    branches:
+      - main
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Godot export templates
+        run: |
+          mkdir -p /root/.local/share/godot/export_templates
+          if [ -d /root/.local/share/godot/export_templates/4.3.stable ]; then
+            echo "Godot 4.3 export templates are available."
+          else
+            echo "Expected Godot 4.3 templates were not found in the build image."
+            find /root/.local/share/godot -maxdepth 4 -type f | head -50 || true
+            exit 1
+          fi
+
+      - name: Import and validate project
+        working-directory: games/pipe-puzzle-science-challenge
+        run: |
+          godot --headless --editor --path . --quit
+
+      - name: Export debug APK
+        working-directory: games/pipe-puzzle-science-challenge
+        run: |
+          mkdir -p build
+          godot --headless --verbose --path . --export-debug "Android" build/pipe-puzzle-science-challenge-debug.apk
+
+      - name: Check APK
+        working-directory: games/pipe-puzzle-science-challenge
+        run: |
+          test -s build/pipe-puzzle-science-challenge-debug.apk
+          ls -lh build/pipe-puzzle-science-challenge-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipe-puzzle-science-challenge-debug-apk
+          path: games/pipe-puzzle-science-challenge/build/pipe-puzzle-science-challenge-debug.apk
+          if-no-files-found: error
+          retention-days: 14
