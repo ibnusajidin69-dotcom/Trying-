@@ -46,7 +46,7 @@ func _draw() -> void:
     draw_rect(rect, Color("#15324a"), true)
     draw_rect(rect, Color("#2a506b"), false, 2.0)
     var center := size / 2.0
-    var radius := min(size.x, size.y) * 0.31
+    var radius: float = minf(size.x, size.y) * 0.31
     var pipe_color := Color("#39c5f2") if active else Color("#9bb4c6")
     var points := {
         N: Vector2(center.x, center.y - radius),
