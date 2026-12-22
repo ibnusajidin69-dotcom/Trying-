@@ -1,7 +1,8 @@
 import { loadSaveEnvelope, saveSaveEnvelope } from "./save/platformSaveStorage.js";
 import { createSaveEnvelope } from "./save/skillTreeSaveSync.js";
-import { BOW, SPELLS, UPGRADES, createBattle, stepBattle, castSpell, buyUpgrade, getLevel, upgradeCost, maxWallHp } from "./game/battle.js";
+import { BOW, BOWS, TOWERS, SPELLS, createBattle, stepBattle, castSpell, getLevel, equipped } from "./game/battle.js";
 import { makeBackground, drawCastle, drawArcher, drawArrow, drawTroops, drawEnemy, createEffects } from "./game/render.js";
+import { createShop } from "./ui/shop.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("game");
@@ -41,27 +42,14 @@ const persist = () => {
   return saveSaveEnvelope(save, "local").catch((err) => console.error("Gagal menyimpan", err));
 };
 
-function renderShop() {
-  $("shopInfo").textContent = `Wave ${save.waveReached}  •  🪙 ${save.gold}  •  💎 ${save.crystal}  •  Tembok ${maxWallHp(save)} HP`;
-  $("grid").replaceChildren(...Object.entries(UPGRADES).map(([id, u]) => {
-    const level = getLevel(save, id);
-    const full = level >= u.max;
-    const cost = upgradeCost(save, id);
-    const b = document.createElement("button");
-    b.className = "card";
-    b.dataset.id = id;
-    b.disabled = full || save.gold < cost;
-    b.innerHTML = `<strong>${u.name}</strong><small>${u.desc}</small><span>Lv.${level} · ${full ? "MAKS" : "🪙 " + cost}</span>`;
-    b.addEventListener("click", () => { if (buyUpgrade(save, id)) { persist(); renderShop(); } });
-    return b;
-  }));
-}
+let shop;
 
 function showShop(message = "") {
-  $("result").textContent = message;
+  battle = null;
   $("shop").hidden = false;
   $("hud").hidden = true;
-  renderShop();
+  $("pauseMenu").hidden = true;
+  shop.render(message);
 }
 
 function startWave() {
@@ -72,17 +60,20 @@ function startWave() {
   paused = false;
   $("shop").hidden = true;
   $("hud").hidden = false;
-  $("pause").textContent = "⏸";
+  $("pauseMenu").hidden = true;
 }
 
 function updateHud() {
-  $("wave").textContent = `Wave ${battle.wave}`;
+  $("wave").textContent = `Stage ${battle.wave}`;
   $("gold").textContent = `🪙 ${save.gold}`;
+  $("crystal").textContent = `💎 ${save.crystal}`;
   $("hpBar").style.width = `${(battle.wallHp / battle.wallMax) * 100}%`;
-  $("hpText").textContent = `Tembok ${Math.ceil(battle.wallHp)}`;
+  $("hpText").textContent = `${Math.ceil(battle.wallHp)}/${battle.wallMax}`;
   $("manaBar").style.width = `${battle.mana}%`;
-  $("manaText").textContent = `Mana ${Math.floor(battle.mana)}`;
-  $("left").textContent = `Musuh ${battle.queue.length + battle.enemies.length}`;
+  $("manaText").textContent = `${Math.floor(battle.mana)}/100`;
+  const total = battle.spawned + battle.queue.length;
+  const done = battle.spawned - battle.enemies.length;
+  $("progressBar").style.width = `${(done / total) * 100}%`;
   for (const [id, s] of Object.entries(SPELLS)) {
     const b = $("spell-" + id);
     const cd = battle.spellCd[id];
@@ -109,10 +100,11 @@ function loop(now) {
     fx.consume(battle.events);
     updateHud();
     if (battle.status !== "playing") {
+      const finished = battle;
       const won = battle.status === "won";
       const msg = won ? `Wave ${battle.wave} selesai! +${battle.earned} emas` : `Tembok hancur! Emas tetap didapat: +${battle.earned}`;
       persist();
-      setTimeout(() => showShop(msg), 900);
+      setTimeout(() => { if (battle === finished) showShop(msg); }, 900);
     }
   }
   if (target) lastAngle = Math.atan2(target.y - BOW.y, Math.max(20, target.x - BOW.x));
@@ -122,8 +114,8 @@ function loop(now) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(background, fx.shakeOffset(), view.offsetY);
   ctx.setTransform(view.scale, 0, 0, view.scale, fx.shakeOffset(), view.offsetY);
-  drawCastle(ctx, now / 1000, getLevel(save, "tower"), getLevel(save, "moat"));
-  drawArcher(ctx, lastAngle, Boolean(target));
+  drawCastle(ctx, now / 1000, equipped(save, TOWERS), getLevel(save, "moat"));
+  drawArcher(ctx, lastAngle, Boolean(target), equipped(save, BOWS));
   const enemies = battle ? [...battle.enemies].sort((a, b) => a.y - b.y) : [];
   for (const e of enemies) drawEnemy(ctx, e, battle.freeze > 0 && e.type !== "boss");
   drawTroops(ctx, battle);
@@ -153,13 +145,17 @@ for (const [id, s] of Object.entries(SPELLS)) {
   });
 }
 $("auto").addEventListener("click", () => { auto = !auto; $("auto").classList.toggle("armed", auto); });
-$("pause").addEventListener("click", () => { paused = !paused; $("pause").textContent = paused ? "▶" : "⏸"; });
-$("start").addEventListener("click", startWave);
+const setPaused = (value) => { paused = value; aim = null; $("pauseMenu").hidden = !value; };
+$("pause").addEventListener("click", () => setPaused(true));
+$("resume").addEventListener("click", () => setPaused(false));
+$("retry").addEventListener("click", () => { persist(); startWave(); });
+$("home").addEventListener("click", () => { persist(); showShop(); });
 window.addEventListener("resize", resize);
-document.addEventListener("visibilitychange", () => { if (document.hidden) { aim = null; if (save) persist(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { aim = null; if (battle?.status === "playing") setPaused(true); if (save) persist(); } });
 
 loadSaveEnvelope().catch(() => ({ envelope: null })).then(async (res) => {
   save = res.envelope?.payload || (await createSaveEnvelope({ gold: 300 })).payload;
+  shop = createShop({ save, onChange: persist, onFight: startWave });
   resize();
   showShop();
   requestAnimationFrame(loop);

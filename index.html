@@ -5,55 +5,92 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Hell Archer</title>
   <style>
-    html, body { margin:0; height:100%; overflow:hidden; background:#0d0716; color:#f6e7d0; font-family:system-ui,sans-serif; user-select:none; touch-action:none; }
+    html, body { margin:0; height:100%; overflow:hidden; background:#170c10; color:#f6e7d0; font-family:system-ui,sans-serif; user-select:none; touch-action:none; }
     canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
-    button { font:inherit; color:inherit; background:rgba(40,18,30,.9); border:1.5px solid #8a4a2f; border-radius:10px; padding:8px 14px; font-weight:700; }
+    button { font:inherit; color:inherit; background:#3a1720; border:2px solid #8a4a2f; border-radius:10px; font-weight:800; }
     button:disabled { opacity:.45; }
-    button.armed { border-color:#ffd166; box-shadow:0 0 14px #ffd166; }
     [hidden] { display:none !important; }
-    #top { position:fixed; top:8px; left:12px; right:12px; display:flex; gap:12px; align-items:center; font-weight:800; font-size:13px; pointer-events:none; text-shadow:0 1px 3px #000; }
-    #top button { pointer-events:auto; padding:5px 12px; }
-    .bar { position:relative; width:22%; max-width:220px; height:18px; background:#1b0d12; border:1px solid #6b3a2a; border-radius:9px; overflow:hidden; }
+    .round { width:52px; height:52px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#ffd23f,#c4451c); border:4px solid #2b2430; color:#fff; font-size:20px; padding:0; }
+    #pause { position:fixed; left:10px; top:8px; width:44px; height:44px; }
+    #money { position:fixed; left:66px; top:14px; display:flex; gap:16px; font-weight:800; text-shadow:0 1px 3px #000; pointer-events:none; }
+    #stage { position:fixed; right:14px; top:12px; display:flex; gap:8px; align-items:center; font-weight:800; text-shadow:0 1px 3px #000; pointer-events:none; }
+    .bar { position:relative; height:16px; background:#160b10; border:1px solid #6b3a2a; border-radius:8px; overflow:hidden; }
     .bar i { position:absolute; inset:0 auto 0 0; }
-    .bar b { position:relative; display:block; text-align:center; font-size:11px; line-height:18px; }
-    #spells { position:fixed; right:12px; bottom:10px; display:flex; gap:8px; }
-    #spells button { min-width:76px; }
-    #spells span { display:block; font-size:10px; font-weight:400; }
-    #shop { position:fixed; inset:0; background:rgba(10,4,10,.82); display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 16px; box-sizing:border-box; overflow-y:auto; touch-action:pan-y; }
-    #shop h1 { margin:0; font-size:22px; letter-spacing:4px; color:#ff9a3c; }
-    #result { min-height:16px; color:#ffe08a; font-size:13px; }
-    #shopInfo { font-size:13px; font-weight:700; }
-    #grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; width:100%; max-width:860px; }
-    .card { display:flex; flex-direction:column; gap:1px; padding:6px; font-size:12px; touch-action:pan-y; }
-    .card small { font-weight:400; font-size:10px; opacity:.8; }
-    .card span { color:#ffd166; }
-    #start { background:linear-gradient(#e2521a,#9b1c2c); font-size:17px; padding:10px 44px; flex:none; }
-    .portrait #grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .bar b { position:relative; display:block; text-align:center; font-size:11px; line-height:16px; }
+    #stage .bar { width:24vw; height:8px; }
+    #stage .bar i { left:auto; right:0; background:#dc2626; }
+    #vitals { position:fixed; left:10px; bottom:10px; display:flex; align-items:center; pointer-events:none; }
+    #vitals em { width:48px; height:48px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#7dd3fc,#1d4ed8); border:4px solid #2b2430; display:grid; place-items:center; font-style:normal; z-index:1; }
+    #vitals div div { width:24vw; margin-left:-10px; }
+    #spells { position:fixed; right:12px; bottom:10px; display:flex; gap:12px; }
+    #spells button, #auto { width:64px; height:64px; border-radius:50%; border:4px solid #2b2430; background:radial-gradient(circle,#4a1c2c,#160b10); font-size:22px; padding:0; }
+    #spells span { display:block; font-size:10px; font-weight:600; }
+    #spells button.armed, #auto.armed { border-color:#ffd166; box-shadow:0 0 14px #ffd166; }
+    #auto { font-size:12px; }
+    #pauseMenu { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; gap:28px; }
+    #pauseMenu .round { width:76px; height:76px; font-size:30px; }
+
+    #shop { position:fixed; inset:0; display:grid; grid-template-rows:auto 1fr; background:#d9c3a0; color:#f6e7d0; }
+    header { display:flex; align-items:center; gap:10px; padding:6px 12px; background:#57080c; }
+    header h1 { margin:0; font-size:16px; letter-spacing:2px; color:#ffb347; display:flex; align-items:center; gap:6px; }
+    #shopMoney { font-weight:800; background:#14203a; border-radius:14px; padding:4px 14px; }
+    #result { flex:1; text-align:center; color:#ffe08a; font-size:12px; }
+    #start { background:linear-gradient(#f4f4f5,#9ca3af); color:#b91c1c; font-size:20px; padding:6px 28px; border-color:#57505c; }
+    main { display:grid; grid-template-columns:62px 96px 1fr; gap:8px; min-height:0; padding:0 8px 8px 0; }
+    #tabs { background:linear-gradient(#f59e0b,#991b1b); display:flex; flex-direction:column; align-items:center; justify-content:space-evenly; }
+    #tabs button { width:46px; height:52px; border-radius:6px 6px 24px 24px; background:#4a0d10; font-size:20px; padding:0; }
+    #tabs button.on { background:#cbd5e1; }
+    #items { overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding-top:8px; touch-action:pan-y; }
+    #items button { flex:none; height:76px; background:#1f1a22; font-size:28px; position:relative; }
+    #items button small { display:block; font-size:9px; }
+    #items button.on { border-color:#5eead4; box-shadow:0 0 8px #5eead4; }
+    #items button.locked { filter:grayscale(1) brightness(.75); }
+    #detail { margin-top:8px; background:#7d7168; border-radius:10px; overflow-y:auto; touch-action:pan-y; display:flex; flex-direction:column; }
+    #detail h2 { margin:0; padding:6px 14px; font-size:17px; background:#57080c; border-radius:10px 10px 0 0; }
+    .body { display:grid; grid-template-columns:minmax(90px,1fr) 2fr; gap:10px; padding:8px 12px; }
+    .art { display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:52px; background:radial-gradient(ellipse at bottom,#93c5fd88,transparent 70%); }
+    .art b { font-size:13px; }
+    .stats { background:#9ca3af; color:#111827; border-radius:8px; padding:6px 10px; font-size:11px; font-weight:700; }
+    .stats .bar { height:9px; margin-top:4px; }
+    .stats .bar i { background:#fbbf24; }
+    .stats div.row { display:flex; justify-content:space-between; }
+    .actions { display:flex; gap:10px; justify-content:flex-end; padding:0 12px; }
+    .actions button { padding:8px 20px; }
+    .up { background:#0e7490; border-color:#67e8f9; }
+    .eq { background:#14532d; border-color:#052e16; }
+    #detail p { margin:8px 12px; padding:8px 10px; background:#4a1113; border-radius:8px; font-size:12px; }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="hud" hidden>
-    <div id="top">
-      <span id="wave"></span>
+    <button id="pause" class="round" type="button">⏸</button>
+    <div id="money"><span id="gold"></span><span id="crystal"></span></div>
+    <div id="stage"><span id="wave"></span><div class="bar"><i id="progressBar"></i></div><span>👹</span></div>
+    <div id="vitals"><em>💠</em><div>
       <div class="bar"><i id="hpBar" style="background:#b91c1c"></i><b id="hpText"></b></div>
       <div class="bar"><i id="manaBar" style="background:#2563eb"></i><b id="manaText"></b></div>
-      <span id="gold"></span><span id="left" style="flex:1"></span>
-      <button id="auto" type="button">AUTO</button>
-      <button id="pause" type="button">⏸</button>
-    </div>
+    </div></div>
     <div id="spells">
-      <button id="spell-fire" type="button">🔥 Api<span></span></button>
-      <button id="spell-ice" type="button">❄️ Es<span></span></button>
-      <button id="spell-bolt" type="button">⚡ Petir<span></span></button>
+      <button id="auto" type="button">AUTO</button>
+      <button id="spell-fire" type="button">🔥<span></span></button>
+      <button id="spell-ice" type="button">❄️<span></span></button>
+      <button id="spell-bolt" type="button">⚡<span></span></button>
+    </div>
+    <div id="pauseMenu" hidden>
+      <button id="home" class="round" type="button" aria-label="Menu utama">🏠</button>
+      <button id="retry" class="round" type="button" aria-label="Ulangi">↻</button>
+      <button id="resume" class="round" type="button" aria-label="Lanjutkan">▶</button>
     </div>
   </div>
   <div id="shop" hidden>
-    <h1><img src="./logo.svg" alt="" width="34" height="34" style="vertical-align:middle;margin-right:8px" />HELL ARCHER</h1>
-    <div id="result"></div>
-    <div id="shopInfo"></div>
-    <div id="grid"></div>
-    <button id="start" type="button">MULAI WAVE</button>
+    <header>
+      <h1><img src="./logo.svg" alt="" width="34" height="34" />HELL ARCHER</h1>
+      <span id="shopMoney"></span>
+      <span id="result"></span>
+      <button id="start" type="button">⚔️ FIGHT</button>
+    </header>
+    <main><nav id="tabs"></nav><div id="items"></div><section id="detail"></section></main>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

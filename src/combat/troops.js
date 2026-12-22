@@ -1,8 +1,8 @@
 // Pasukan garis depan. Posisi x dan jangkauan dalam koordinat canvas (960x540).
 export const TROOPS = {
-  swordsman: { x: 172, range: 270, interval: 0.7, color: "#f97316" },
-  spearman: { x: 206, range: 350, interval: 1.1, color: "#a78bfa" },
-  shieldbearer: { x: 240, range: 275, interval: 2.2, color: "#94a3b8" }
+  swordsman: { x: 172, y: 130, range: 270, interval: 0.7, color: "#f97316" },
+  spearman: { x: 186, y: 270, range: 350, interval: 1.1, color: "#a78bfa" },
+  shieldbearer: { x: 180, y: 415, range: 275, interval: 2.2, color: "#94a3b8" }
 };
 
 export function getTroopStats(troopId, progress) {
@@ -22,7 +22,7 @@ export function stepTroops(enemies, progress, cooldowns, dt, random = Math.rando
   for (const [troopId, troop] of Object.entries(TROOPS)) {
     cooldowns[troopId] = Math.max(0, (cooldowns[troopId] || 0) - dt);
     if (cooldowns[troopId] > 0) continue;
-    const inRange = enemies.filter((e) => e.hp > 0 && e.x <= troop.range).sort((a, b) => a.x - b.x);
+    const inRange = enemies.filter((e) => e.hp > 0 && e.x <= troop.range && (e.y === undefined || Math.abs(e.y - troop.y) <= 95)).sort((a, b) => a.x - b.x);
     if (inRange.length === 0) continue;
     const stats = getTroopStats(troopId, progress);
     for (const enemy of inRange.slice(0, stats.targets)) {

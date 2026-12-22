@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSaveEnvelope, verifySaveEnvelope } from "../src/save/skillTreeSaveSync.js";
-import { createBattle, stepBattle, buyUpgrade, castSpell, maxWallHp } from "../src/game/battle.js";
+import { createBattle, stepBattle, buyUpgrade, castSpell, maxWallHp, unlockItem, equipped, BOWS } from "../src/game/battle.js";
 
 const fresh = async (extra = {}) => (await createSaveEnvelope({ gold: 5000, ...extra })).payload;
 
@@ -34,4 +34,13 @@ test("tanpa menembak di wave tinggi tembok hancur; sihir memakai mana", async ()
   assert.equal(castSpell(battle, "ice"), false);
   while (battle.status === "playing" && battle.time < 300) stepBattle(battle, save, 1 / 60, {}, () => 0.5);
   assert.equal(battle.status, "lost");
+});
+
+test("busur terkunci dibuka dengan kristal lalu dipakai", async () => {
+  const save = await fresh({ crystal: 8 });
+  assert.equal(buyUpgrade(save, "bowFire"), false);
+  assert.equal(unlockItem(save, "bowFire"), true);
+  assert.equal(save.crystal, 0);
+  const env = await createSaveEnvelope(save);
+  assert.equal(equipped(env.payload, BOWS), "bowFire");
 });

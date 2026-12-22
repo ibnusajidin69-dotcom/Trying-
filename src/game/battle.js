@@ -1,7 +1,10 @@
 // Logika pertarungan murni (tanpa DOM). Tinggi dunia 540, lebar mengikuti layar (min 960).
 import { stepTroops } from "../combat/troops.js";
 
-export const BOW = { x: 118, y: 236 };
+export const BOW = { x: 112, y: 270 };
+export const TOWER = { x: 70, y: 430 };
+export const BOWS = ["bowWind", "bowFire", "bowIce"];
+export const TOWERS = ["towerWind", "towerFire", "towerIce"];
 export const WALL_X = 152;
 
 export const ENEMY_TYPES = {
@@ -19,15 +22,21 @@ export const SPELLS = {
 };
 
 export const UPGRADES = {
-  strength: { name: "Kekuatan Busur", desc: "Damage panah naik", max: 45, base: 90, step: 28, troop: "archer", branch: "damage" },
-  agility: { name: "Kelincahan", desc: "Menembak lebih cepat", max: 30, base: 110, step: 40, troop: "archer", branch: "attack_speed" },
-  multishot: { name: "Multi Panah", desc: "+1 panah per tembakan", max: 4, base: 600, step: 900 },
-  critical: { name: "Critical", desc: "+4% peluang damage 2x", max: 12, base: 150, step: 100 },
-  fatal: { name: "Fatal Blow", desc: "+1% bunuh seketika (bukan bos)", max: 10, base: 300, step: 200 },
-  wall: { name: "Tembok", desc: "+25 HP tembok", max: 30, base: 120, step: 60 },
-  mana: { name: "Kristal Mana", desc: "Mana pulih lebih cepat", max: 15, base: 150, step: 90 },
-  moat: { name: "Parit Lava", desc: "Membakar musuh dekat tembok", max: 10, base: 400, step: 250 },
-  tower: { name: "Menara Sihir", desc: "Menembak otomatis", max: 10, base: 500, step: 300 },
+  bowWind: { name: "Busur Angin", desc: "Menembak lebih cepat.", max: 9, base: 120, step: 90 },
+  bowFire: { name: "Busur Api", desc: "Ledakan api mengenai musuh di sekitar.", max: 10, base: 200, step: 120, unlock: 8 },
+  bowIce: { name: "Busur Es", desc: "Panah memperlambat musuh.", max: 10, base: 200, step: 120, unlock: 12 },
+  towerWind: { name: "Menara Angin", desc: "Serangan memantul ke musuh lain.", max: 9, base: 160, step: 110 },
+  towerFire: { name: "Menara Api", desc: "Bola api meledak di area.", max: 10, base: 220, step: 130, unlock: 10 },
+  towerIce: { name: "Menara Es", desc: "Membekukan langkah musuh.", max: 10, base: 220, step: 130, unlock: 14 },
+  strength: { name: "Panah Besi", desc: "Damage semua busur naik.", max: 45, base: 90, step: 28, troop: "archer", branch: "damage" },
+  agility: { name: "Kelincahan", desc: "Menembak lebih cepat.", max: 30, base: 110, step: 40, troop: "archer", branch: "attack_speed" },
+  multishot: { name: "Multi Panah", desc: "Tambah 1 panah per tembakan.", max: 4, base: 600, step: 900 },
+  repel: { name: "Repel", desc: "Panah mendorong musuh mundur.", max: 10, base: 180, step: 110 },
+  critical: { name: "Power Shot", desc: "+4% peluang damage 2x.", max: 12, base: 150, step: 100 },
+  fatal: { name: "Fatal Blow", desc: "+1% bunuh seketika (bukan bos).", max: 10, base: 300, step: 200 },
+  wall: { name: "Benteng", desc: "+25 HP tembok.", max: 30, base: 120, step: 60 },
+  mana: { name: "Buku Sihir", desc: "Mana pulih lebih cepat.", max: 15, base: 150, step: 90 },
+  moat: { name: "Parit Lava", desc: "Membakar musuh dekat tembok.", max: 10, base: 400, step: 250 },
   spearman: { name: "Spearman", desc: "Menusuk beberapa musuh", max: 55, base: 80, step: 25, troop: "spearman", branch: "damage" },
   shieldbearer: { name: "Shieldbearer", desc: "Mendorong musuh mundur", max: 60, base: 80, step: 25, troop: "shieldbearer", branch: "physical_defense" },
   swordsman: { name: "Swordsman", desc: "Tebasan dengan critical", max: 50, base: 80, step: 25, troop: "swordsman", branch: "damage" }
@@ -39,6 +48,39 @@ export function getLevel(save, id) {
   return save.upgrades?.[id] || 0;
 }
 
+export const isOwned = (save, id) => !UPGRADES[id].unlock || getLevel(save, id) > 0;
+export const itemLevel = (save, id) => getLevel(save, id) + (UPGRADES[id].unlock ? 0 : 1);
+export const equipped = (save, list) => list[save.upgrades?.[list === BOWS ? "eqBow" : "eqTower"] || 0];
+
+export function equip(save, id) {
+  const list = BOWS.includes(id) ? BOWS : TOWERS;
+  if (!isOwned(save, id)) return false;
+  save.upgrades = { ...save.upgrades, [list === BOWS ? "eqBow" : "eqTower"]: list.indexOf(id) };
+  return true;
+}
+
+export function unlockItem(save, id) {
+  const price = UPGRADES[id].unlock;
+  if (isOwned(save, id) || save.crystal < price) return false;
+  save.crystal -= price;
+  save.upgrades = { ...save.upgrades, [id]: 1 };
+  return equip(save, id);
+}
+
+export function bowStats(save, id = equipped(save, BOWS)) {
+  const lv = itemLevel(save, id);
+  const wind = id === "bowWind" ? 0.02 + lv * 0.008 : 0;
+  return {
+    damage: 18 + getLevel(save, "strength") * 5 + lv * 3,
+    interval: Math.max(0.12, 0.5 - getLevel(save, "agility") * 0.012 - wind)
+  };
+}
+
+export function towerStats(save, id = equipped(save, TOWERS)) {
+  const lv = itemLevel(save, id);
+  return { damage: 6 + lv * 7, interval: 1.7 - lv * 0.08, bounces: 1 + Math.floor(lv / 5) };
+}
+
 export function upgradeCost(save, id) {
   const u = UPGRADES[id];
   return u.base + (getLevel(save, id) - (u.troop ? 1 : 0)) * u.step;
@@ -48,7 +90,7 @@ export function buyUpgrade(save, id) {
   const u = UPGRADES[id];
   const level = getLevel(save, id);
   const cost = upgradeCost(save, id);
-  if (level >= u.max || save.gold < cost) return false;
+  if (level >= u.max || save.gold < cost || !isOwned(save, id)) return false;
   save.gold -= cost;
   if (u.troop) {
     const entry = save.troopProgress[u.troop];
@@ -96,9 +138,9 @@ function spawn(battle, type, random) {
   battle.enemies.push({
     type, hp, maxHp: hp, r: t.r,
     x: battle.width + t.r + 10,
-    y: t.flying ? 250 + random() * 80 : type === "boss" ? 390 : 372 + random() * 90,
+    y: type === "boss" ? 270 : 90 + random() * 390,
     speed: (30 + Math.min(40, w * 1.6)) * t.speed,
-    attackCd: 0.6, phase: random() * 6, flash: 0
+    attackCd: 0.6, slow: 0, phase: random() * 6, flash: 0
   });
 }
 
@@ -152,28 +194,38 @@ export function stepBattle(battle, save, dt, input = {}, random = Math.random) {
     battle.spawnTimer = Math.max(0.4, 1.5 - battle.wave * 0.05);
   }
 
-  const damage = 18 + getLevel(save, "strength") * 5;
+  const bowId = equipped(save, BOWS);
+  const bow = bowStats(save, bowId);
   battle.shootCd -= dt;
   if (input.aim && battle.shootCd <= 0) {
     const base = Math.atan2(input.aim.y - BOW.y, Math.max(20, input.aim.x - BOW.x));
     const n = 1 + getLevel(save, "multishot");
     for (let i = 0; i < n; i++) {
-      const a = base + (i - (n - 1) / 2) * 0.055;
-      battle.arrows.push({ x: BOW.x, y: BOW.y, vx: Math.cos(a) * 900, vy: Math.sin(a) * 900, damage });
+      const a = base + (i - (n - 1) / 2) * 0.07;
+      battle.arrows.push({ x: BOW.x, y: BOW.y, vx: Math.cos(a) * 900, vy: Math.sin(a) * 900, damage: bow.damage, element: bowId });
     }
-    battle.shootCd = Math.max(0.14, 0.5 - getLevel(save, "agility") * 0.012);
+    battle.shootCd = bow.interval;
     battle.events.push({ kind: "shoot" });
   }
 
-  const tower = getLevel(save, "tower");
   battle.towerCd -= dt;
-  if (tower && battle.towerCd <= 0 && battle.enemies.length) {
-    const target = battle.enemies.reduce((a, e) => (e.x < a.x ? e : a));
-    if (target.x < battle.width) {
-      hit(battle, target, 12 + tower * 9, "spark");
-      battle.events.push({ kind: "towerShot", x: target.x, y: target.y });
-      battle.towerCd = 1.6 - tower * 0.08;
+  const reachable = battle.enemies.filter((e) => e.hp > 0 && e.x < battle.width);
+  if (battle.towerCd <= 0 && reachable.length) {
+    const towerId = equipped(save, TOWERS);
+    const tower = towerStats(save, towerId);
+    reachable.sort((a, b) => a.x - b.x);
+    const first = reachable[0];
+    let targets = [first];
+    if (towerId === "towerWind") targets = reachable.slice(0, 1 + tower.bounces);
+    if (towerId === "towerFire") targets = reachable.filter((e) => Math.hypot(e.x - first.x, e.y - first.y) < 70);
+    let from = TOWER;
+    for (const target of targets) {
+      hit(battle, target, tower.damage, towerId === "towerIce" ? "frost" : "spark");
+      if (towerId === "towerIce") target.slow = 2;
+      battle.events.push({ kind: "towerShot", x1: from.x, y1: from.y - 34, x: target.x, y: target.y, element: towerId });
+      if (towerId === "towerWind") from = { x: target.x, y: target.y + 34 };
     }
+    battle.towerCd = tower.interval;
   }
 
   for (let i = battle.arrows.length - 1; i >= 0; i--) {
@@ -189,8 +241,14 @@ export function stepBattle(battle, save, dt, input = {}, random = Math.random) {
       const crit = random() < getLevel(save, "critical") * 0.04;
       if (target.type !== "boss" && random() < getLevel(save, "fatal") * 0.01) hit(battle, target, target.hp, "fatal");
       else hit(battle, target, crit ? a.damage * 2 : a.damage, crit ? "crit" : "blood");
+      if (target.type !== "boss") target.x += getLevel(save, "repel") * 2.5;
+      if (a.element === "bowIce") target.slow = 1.5;
+      if (a.element === "bowFire") {
+        for (const e of battle.enemies) if (e !== target && Math.hypot(e.x - target.x, e.y - target.y) < 60) hit(battle, e, a.damage * 0.4, "burn");
+        battle.events.push({ kind: "splash", x: target.x, y: target.y });
+      }
       battle.arrows.splice(i, 1);
-    } else if (a.x > battle.width + 30 || a.y > 500 || a.y < -30) {
+    } else if (a.x > battle.width + 30 || a.y > 570 || a.y < -30) {
       battle.arrows.splice(i, 1);
     }
   }
@@ -201,11 +259,12 @@ export function stepBattle(battle, save, dt, input = {}, random = Math.random) {
   for (const e of battle.enemies) {
     e.flash = Math.max(0, e.flash - dt);
     const flying = ENEMY_TYPES[e.type].flying;
+    e.slow = Math.max(0, e.slow - dt);
     if (moat && !flying && e.x < 300) e.hp -= moat * 6 * dt;
     if (battle.freeze > 0 && e.type !== "boss") continue;
     e.phase += dt * 7;
     const stop = WALL_X + e.r;
-    if (e.x > stop) e.x = Math.max(stop, e.x - e.speed * (battle.freeze > 0 ? 0.4 : 1) * dt);
+    if (e.x > stop) e.x = Math.max(stop, e.x - e.speed * (battle.freeze > 0 ? 0.4 : e.slow > 0 ? 0.55 : 1) * dt);
     else {
       e.attackCd -= dt;
       if (e.attackCd <= 0) {
