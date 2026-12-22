@@ -1,0 +1,8 @@
+{
+  "appId": "com.hellarcher.game",
+  "appName": "Hell Archer",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

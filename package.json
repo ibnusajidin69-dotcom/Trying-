@@ -1,0 +1,24 @@
+{
+  "name": "hell-archer",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "cap:add:android": "npx cap add android",
+    "cap:sync": "npx cap sync android",
+    "test:save-sync": "node --test tests/skill-tree-save-sync.test.mjs",
+    "test:save-storage": "node --test tests/platform-save-storage.test.mjs",
+    "test:all": "node --test tests/skill-tree-save-sync.test.mjs tests/platform-save-storage.test.mjs tests/troops.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.0",
+    "@capacitor/core": "^6.1.0",
+    "@capacitor/preferences": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.0",
+    "vite": "^5.4.0"
+  }
+}
